@@ -16,7 +16,7 @@
  */
 
 import React, { createContext, useContext, useEffect, useId, useRef, useState } from "react";
-import { CATEGORIES, CRAFT_MARQUEE_ITEMS, SITE_CONFIG, type PhotoCategory } from "./data";
+import { CATEGORIES, CRAFT_MARQUEE_ITEMS, SITE_CONFIG, type PhotoCategory, ProcessStep, TestimonialItem } from "./data";
 import "./index.css";
 
 // ============================================================================
