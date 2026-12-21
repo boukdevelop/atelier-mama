@@ -1,0 +1,264 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Styles personnalisés d'origine — conservés pour garder le même rendu. */
+:root {
+          --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
+          --ease-editorial: cubic-bezier(0.16, 1, 0.3, 1);
+          --duration-fast: 300ms;
+          --duration-medium: 700ms;
+          --duration-slow: 900ms;
+        }
+
+        html { scroll-behavior: smooth; }
+        .font-serif-display { font-family: 'Fraunces', Georgia, serif; font-variation-settings: "SOFT" 40, "WONK" 0; }
+        .font-body { font-family: 'DM Sans', system-ui, -apple-system, sans-serif; }
+        .font-hand { font-family: 'Caveat', cursive; }
+
+        .paper-grain {
+          background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+          opacity: 0.05;
+        }
+
+        /* Révélation au scroll : fondu + élévation 16px (transform & opacity uniquement) */
+        .reveal-block {
+          opacity: 0;
+          transform: translate3d(0, 16px, 0);
+          transition:
+            opacity var(--duration-medium) var(--ease-out-expo),
+            transform var(--duration-medium) var(--ease-out-expo);
+          will-change: transform, opacity;
+        }
+        .reveal-block.is-visible {
+          opacity: 1;
+          transform: translate3d(0, 0, 0);
+        }
+
+        /* Typographie Hero : élévation 24px -> 0 sur 900ms ease-out */
+        .kinetic-word {
+          opacity: 0;
+          transform: translate3d(0, 24px, 0);
+          transition:
+            transform var(--duration-slow) var(--ease-out-expo),
+            opacity var(--duration-slow) var(--ease-out-expo);
+          will-change: transform, opacity;
+        }
+        .kinetic-word.is-in {
+          opacity: 1;
+          transform: translate3d(0, 0, 0);
+        }
+
+        /* Soulignement dessiné à la main & ligne de couture cousue au scroll */
+        .draw-stroke {
+          stroke-dasharray: 1;
+          stroke-dashoffset: 1;
+          transition: stroke-dashoffset 820ms var(--ease-out-expo);
+        }
+        .draw-stroke.is-drawn {
+          stroke-dashoffset: 0;
+        }
+
+        .stitch-sew-mask {
+          stroke-dasharray: 1;
+          stroke-dashoffset: 1;
+          transition: stroke-dashoffset 960ms var(--ease-out-expo);
+        }
+        .stitch-sew-mask.is-sewn {
+          stroke-dashoffset: 0;
+        }
+
+        /* Graduations du mètre ruban */
+        .tape-tick {
+          opacity: 0;
+          transform: scaleY(0);
+          transition:
+            transform 420ms var(--ease-out-expo),
+            opacity 360ms var(--ease-out-expo);
+        }
+        .tape-tick.is-visible {
+          opacity: 1;
+          transform: scaleY(1);
+        }
+
+        /* Guillemet SVG qui se dessine dans les témoignages */
+        .quote-draw-stroke {
+          stroke-dasharray: 1;
+          stroke-dashoffset: 1;
+        }
+        .quote-draw-stroke.is-drawn {
+          animation: quote-draw 780ms var(--ease-out-expo) forwards;
+        }
+        @keyframes quote-draw {
+          to { stroke-dashoffset: 0; }
+        }
+
+        /* Liens de navigation : filet qui glisse de gauche à droite au survol */
+        .nav-link-wipe {
+          position: relative;
+        }
+        .nav-link-wipe::after {
+          content: "";
+          position: absolute;
+          left: 0;
+          bottom: 0;
+          width: 100%;
+          height: 1px;
+          background-color: #B4532A;
+          transform: scaleX(0);
+          transform-origin: right center;
+          transition: transform var(--duration-fast) var(--ease-out-expo);
+        }
+        .nav-link-wipe:hover::after,
+        .nav-link-wipe:focus-visible::after {
+          transform: scaleX(1);
+          transform-origin: left center;
+        }
+
+        /* Images éditoriales : fondu + zoom doux 1.04 au survol */
+        .image-scale-stage {
+          opacity: 0;
+          transform: scale(1.03);
+          transition:
+            transform 720ms var(--ease-editorial),
+            opacity 520ms var(--ease-out-expo);
+          will-change: transform, opacity;
+        }
+        .image-scale-stage.is-revealed {
+          opacity: 1;
+          transform: scale(1);
+        }
+        .group:hover .image-scale-stage.is-revealed.editorial-img {
+          transform: scale(1.04);
+          transition: transform 620ms var(--ease-out-expo);
+        }
+
+        /* Ruban éditorial continu : se met en pause au survol */
+        .marquee-track {
+          animation: atelier-marquee 38s linear infinite;
+          will-change: transform;
+        }
+        .marquee-track:hover {
+          animation-play-state: paused;
+        }
+        @keyframes atelier-marquee {
+          0% { transform: translate3d(0, 0, 0); }
+          100% { transform: translate3d(-50%, 0, 0); }
+        }
+
+        /* Checkmark animé sur soumission */
+        .check-stroke-anim {
+          stroke-dasharray: 1;
+          stroke-dashoffset: 1;
+          animation: check-draw 380ms var(--ease-out-expo) forwards;
+        }
+        @keyframes check-draw {
+          to { stroke-dashoffset: 0; }
+        }
+
+        /* Barre de durée du toast */
+        .toast-timer {
+          transform-origin: left center;
+          animation: toast-shrink 6.5s linear forwards;
+        }
+        @keyframes toast-shrink {
+          from { transform: scaleX(1); }
+          to { transform: scaleX(0); }
+        }
+
+        /* Apparition douce lors du filtrage de la galerie */
+        .gallery-card-enter {
+          animation: card-settle 560ms var(--ease-out-expo) both;
+        }
+        @keyframes card-settle {
+          from {
+            opacity: 0;
+            transform: translate3d(0, 16px, 0);
+          }
+          to {
+            opacity: 1;
+            transform: translate3d(0, 0, 0);
+          }
+        }
+
+        /* Divisions tactiles (inclinaison 3D + halo dégradé au curseur) */
+        .tactile-card {
+          transform-style: preserve-3d;
+          transition: transform 420ms var(--ease-out-expo);
+          will-change: transform;
+        }
+        .tactile-card.is-tilting {
+          transition: transform 90ms linear;
+        }
+        .tactile-spotlight {
+          opacity: var(--spot-opacity, 0);
+          transition: opacity 320ms var(--ease-out-expo);
+        }
+
+        /* Curseur personnalisé : épingle à coudre -> dé à couture */
+        @media (pointer: fine) and (hover: hover) {
+          html.has-sewing-cursor,
+          html.has-sewing-cursor * {
+            cursor: none !important;
+          }
+        }
+        .sewing-cursor {
+          opacity: 0;
+          transition: opacity 220ms var(--ease-out-expo);
+        }
+        .sewing-cursor[data-visible="true"] {
+          opacity: 1;
+        }
+        .sewing-cursor-inner {
+          transition: transform 140ms var(--ease-out-expo);
+          transform-origin: 4px 4px;
+        }
+        .sewing-cursor[data-pressed="true"] .sewing-cursor-inner {
+          transform: scale(0.86);
+        }
+        .sewing-cursor-icon {
+          transform-origin: 14px 14px;
+          transition: transform 220ms var(--ease-out-expo), opacity 180ms var(--ease-out-expo);
+        }
+        .sewing-cursor[data-mode="pin"] .cursor-pin {
+          opacity: 1;
+          transform: scale(1) rotate(0deg);
+        }
+        .sewing-cursor[data-mode="pin"] .cursor-thimble {
+          opacity: 0;
+          transform: scale(0.68) rotate(-22deg);
+        }
+        .sewing-cursor[data-mode="thimble"] .cursor-pin {
+          opacity: 0;
+          transform: scale(0.62) rotate(18deg);
+        }
+        .sewing-cursor[data-mode="thimble"] .cursor-thimble {
+          opacity: 1;
+          transform: scale(1) rotate(-8deg);
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+          html { scroll-behavior: auto; }
+          .reveal-block,
+          .kinetic-word,
+          .image-scale-stage,
+          .tape-tick,
+          .gallery-card-enter,
+          .tactile-card {
+            opacity: 1 !important;
+            transform: none !important;
+            transition: none !important;
+            animation: none !important;
+          }
+          .tactile-spotlight { display: none !important; }
+          .draw-stroke,
+          .stitch-sew-mask,
+          .quote-draw-stroke,
+          .check-stroke-anim {
+            stroke-dashoffset: 0 !important;
+            transition: none !important;
+            animation: none !important;
+          }
+          .marquee-track { animation: none !important; }
+          .group:hover .image-scale-stage.editorial-img { transform: none !important; }
+        }
