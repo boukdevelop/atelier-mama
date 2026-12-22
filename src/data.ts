@@ -125,8 +125,8 @@ export const SITE_CONFIG = {
   tagline: "Couture sur mesure & finitions main",
   city: "Yaoundé, Cameroun",
   address: "Quartier Bastos, rue 1.812, près de la petite boulangerie — Yaoundé",
-  phone: "+237 6 95 13 95 16",
-  whatsappNumber: "237695139516", // Chiffres uniquement pour wa.me
+  phone: "+237 6 78 64 91 68",
+  whatsappNumber: "237678649168", // Chiffres uniquement pour wa.me
   email: "bonjour@atelier-bonoko.cm",
   openingHours: [
     "Mardi – Vendredi : 9h00 – 18h30",

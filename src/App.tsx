@@ -2210,7 +2210,7 @@ function AtelierExperience() {
                         required
                         value={formState.phone}
                         onChange={(e) => setFormState({ ...formState, phone: e.target.value })}
-                        placeholder="Ex. 6 95 13 95 16"
+                        placeholder="Ex. 6 78 64 91 68"
                         className="w-full px-4 py-3 bg-[#EDE3D5]/55 border border-[#231F1B]/20 text-[#231F1B] placeholder:text-[#231F1B]/40 text-sm rounded-sm focus:outline-none focus:border-[#B4532A] transition-colors"
                       />
                     </div>
