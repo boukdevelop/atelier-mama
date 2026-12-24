@@ -1423,6 +1423,27 @@ function TestimonialsRotator({ items }: { items: TestimonialItem[] }) {
 /**
  * Petites icônes SVG inline (aucune dépendance externe).
  */
+function WhatsAppIcon() {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      className="w-4 h-4 shrink-0 text-[#25D366]"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      aria-hidden="true"
+    >
+      <path
+        d="M10 3.2a6.8 6.8 0 0 0-5.9 10.2L3.2 16.8l3.5-.9A6.8 6.8 0 1 0 10 3.2Z"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M7.4 7.2c.2-.4.4-.4.6-.4h.4c.2 0 .3.1.4.4l.5 1.2c.1.2 0 .4-.1.5l-.4.5c-.1.1-.1.3 0 .4a4.6 4.6 0 0 0 2 2c.1.1.3.1.4 0l.5-.5c.1-.1.3-.2.5-.1l1.2.6c.2.1.3.2.3.4v.5c0 .6-.5 1.2-1.3 1.2-3 0-5.6-2.5-5.6-5.5 0-.5.2-.9.2-1.2Z"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
 function MenuIcon() {
   return (
     <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="1.6">
@@ -2669,6 +2690,33 @@ function AtelierExperience() {
             <span>Haut de page</span>
             <span className="btn-arrow inline-flex -rotate-90 group-hover:-translate-y-1">
               <ArrowIcon direction="up" />
+            </span>
+          </a>
+        </div>
+
+        {/* Signature numérique du développeur */}
+        <div className="max-w-6xl mx-auto px-5 sm:px-8 mt-8 pt-6 border-t border-[#231F1B]/10 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#231F1B]/65">
+          <p className="inline-flex items-center gap-2">
+            <span className="text-[#231F1B]/50">Site réalisé par</span>
+            <span className="font-serif-display text-base tracking-[-0.01em] text-[#231F1B]">
+              KoDesi
+            </span>
+            <span
+              aria-hidden="true"
+              className="inline-block w-5 h-px bg-[#B4532A]/60"
+            />
+          </p>
+          <a
+            href="https://wa.me/237686029543"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Contacter KoDesi sur WhatsApp au +237 686 029 543"
+            className="group inline-flex items-center gap-2 min-h-[44px] text-[#231F1B]/75 hover:text-[#B4532A] transition-colors"
+          >
+            <WhatsAppIcon />
+            <span className="tabular-nums">+237 686 029 543</span>
+            <span aria-hidden="true" className="btn-arrow inline-flex text-[10px]">
+              ↗
             </span>
           </a>
         </div>
