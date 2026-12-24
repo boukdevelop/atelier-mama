@@ -124,10 +124,10 @@ export const SITE_CONFIG = {
     "Couture sur mesure à Yaoundé avec Mme Bonoko : robes, tenues de cérémonie, pièces en wax, tailleurs professionnels et retouches finies main.",
   tagline: "Couture sur mesure & finitions main",
   city: "Yaoundé, Cameroun",
-  address: "Quartier Bastos, rue 1.812, près de la petite boulangerie — Yaoundé",
+  address: "Quartier Mimboman Lycée, rue 1.812, À l'entrée Trish Boutique — Yaoundé",
   phone: "+237 6 78 64 91 68",
   whatsappNumber: "237678649168", // Chiffres uniquement pour wa.me
-  email: "bonjour@atelier-bonoko.cm",
+  email: "boukalabonoko@gmail.com",
   openingHours: [
     "Mardi – Vendredi : 9h00 – 18h30",
     "Samedi : 9h30 – 17h00",
