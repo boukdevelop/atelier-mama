@@ -76,10 +76,7 @@ html, body {
   border-radius: 62% 38% 55% 45% / 45% 55% 45% 55%;
   background: radial-gradient(closest-side, rgba(217, 164, 65, 0.22), rgba(217, 164, 65, 0) 72%);
 }
-/* Bandeau courbé : le bloc en dessous remonte sur la section précédente */
-.curve-top {
-  margin-top: -1px;
-}
+/* Bandeau courbé entre deux sections */
 .curve-svg {
   display: block;
   width: 100%;

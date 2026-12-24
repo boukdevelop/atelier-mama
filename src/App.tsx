@@ -107,7 +107,7 @@ function ScrollProgressThread() {
 /**
  * Révélation au scroll (once: true, threshold 0.15) : fondu + élévation 16px (transform & opacity uniquement).
  */
-function useReveal(threshold = 0.15) {
+function useReveal(threshold = 0.08) {
   const { reducedMotion } = useMotionConfig();
   const ref = useRef<HTMLDivElement | null>(null);
   const [visible, setVisible] = useState(false);
@@ -120,14 +120,15 @@ function useReveal(threshold = 0.15) {
     const node = ref.current;
     if (!node) return;
 
+    // Seuil bas + marge négative légère : un bloc ne reste jamais invisible sur petit écran.
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0]?.isIntersecting) {
+        if (entries.some((entry) => entry.isIntersecting)) {
           setVisible(true);
           observer.disconnect();
         }
       },
-      { threshold }
+      { threshold, rootMargin: "0px 0px -6% 0px" }
     );
 
     observer.observe(node);
@@ -141,17 +142,21 @@ function Reveal({
   children,
   className = "",
   delay = 0,
+  variant = "up",
 }: {
   children: React.ReactNode;
   className?: string;
   delay?: number;
+  variant?: "up" | "left" | "scale";
 }) {
-  const { ref, visible } = useReveal(0.15);
+  const { ref, visible } = useReveal();
+  const variantClass =
+    variant === "left" ? "reveal-left" : variant === "scale" ? "reveal-scale" : "";
   return (
     <div
       ref={ref}
       style={{ transitionDelay: `${delay}ms` }}
-      className={`reveal-block ${visible ? "is-visible" : ""} ${className}`}
+      className={`reveal-block ${variantClass} ${visible ? "is-visible" : ""} ${className}`}
     >
       {children}
     </div>
@@ -174,33 +179,48 @@ function ParallaxLayer({
   const ref = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (reducedMotion) {
-      if (ref.current) ref.current.style.transform = "translate3d(0, 0, 0)";
+    const el = ref.current;
+    if (reducedMotion || !el) {
+      if (el) el.style.transform = "translate3d(0, 0, 0)";
       return;
     }
 
+    // Parallaxe allégée sur mobile : désactivée sous 768 px pour rester fluide à 60 FPS.
+    const mqMobile = window.matchMedia("(max-width: 767px)");
+    let mobile = mqMobile.matches;
     let rafId: number | null = null;
 
     const update = () => {
       rafId = null;
-      const el = ref.current;
-      if (!el) return;
-      const rect = el.getBoundingClientRect();
+      const node = ref.current;
+      if (!node) return;
+      if (mobile) {
+        node.style.transform = "translate3d(0, 0, 0)";
+        return;
+      }
+      const rect = node.getBoundingClientRect();
       const vh = window.innerHeight || 1;
       const centerProgress = (rect.top + rect.height * 0.5 - vh * 0.5) / vh;
       const clamped = Math.max(-1, Math.min(1, centerProgress));
       const offset = clamped * range;
-      el.style.transform = `translate3d(0, ${offset.toFixed(2)}px, 0)`;
+      node.style.transform = `translate3d(0, ${offset.toFixed(2)}px, 0)`;
     };
 
     const onScroll = () => {
       if (rafId === null) rafId = window.requestAnimationFrame(update);
     };
 
+    const syncMobile = () => {
+      mobile = mqMobile.matches;
+      update();
+    };
+
+    mqMobile.addEventListener("change", syncMobile);
     update();
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onScroll, { passive: true });
     return () => {
+      mqMobile.removeEventListener("change", syncMobile);
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onScroll);
       if (rafId !== null) window.cancelAnimationFrame(rafId);
@@ -791,6 +811,13 @@ function SharedFilterPills({
     return () => window.removeEventListener("resize", updateIndicator);
   }, [active, categories]);
 
+  // La largeur de la pastille suit aussi la fin de la transition de translation (transform seulement)
+  // pour que les libellés de taille différente restent couverts : on utilise scaleX + translation.
+  const base = useRef<{ w: number } | null>(null);
+  if (indicator && !base.current) base.current = { w: indicator.w };
+  const baseWidth = base.current?.w ?? indicator?.w ?? 0;
+  const scaleX = baseWidth > 0 && indicator ? indicator.w / baseWidth : 1;
+
   return (
     <div
       ref={containerRef}
@@ -802,14 +829,12 @@ function SharedFilterPills({
         <span
           aria-hidden="true"
           style={{
-            width: `${indicator.w}px`,
+            width: `${baseWidth}px`,
             height: `${indicator.h}px`,
-            transform: `translate3d(${indicator.x}px, ${indicator.y}px, 0)`,
-            transition: reducedMotion
-              ? "none"
-              : "transform 420ms cubic-bezier(0.22, 1, 0.36, 1), width 360ms cubic-bezier(0.22, 1, 0.36, 1)",
+            transform: `translate3d(${indicator.x}px, ${indicator.y}px, 0) scaleX(${scaleX})`,
+            transition: reducedMotion ? "none" : "transform 420ms cubic-bezier(0.22, 1, 0.36, 1)",
           }}
-          className="absolute top-0 left-0 bg-[#231F1B] rounded-sm pointer-events-none z-0 will-change-transform"
+          className="absolute top-0 left-0 origin-left bg-[#231F1B] rounded-sm pointer-events-none z-0 will-change-transform"
         />
       )}
       {categories.map((category) => {
@@ -824,10 +849,10 @@ function SharedFilterPills({
             role="tab"
             aria-selected={isSelected}
             onClick={() => onSelect(category)}
-            className={`relative z-10 px-4 py-2 text-sm rounded-sm border transition-colors duration-300 cursor-pointer min-h-[40px] ${
+            className={`relative z-10 px-4 py-2 text-sm rounded-sm border transition-[color,background-color,border-color,transform] duration-300 cursor-pointer min-h-[44px] pressable ${
               isSelected
                 ? "text-[#F5EFE6] border-transparent"
-                : "text-[#231F1B]/80 border-[#231F1B]/18 hover:border-[#B4532A] hover:text-[#B4532A] bg-transparent"
+                : "text-[#231F1B]/80 border-[#231F1B]/18 hover:border-[#B4532A] hover:text-[#B4532A] active:bg-[#B4532A]/8 bg-transparent"
             }`}
           >
             {category}
@@ -924,6 +949,90 @@ function EditorialImage({
 // ============================================================================
 // 3. PETITS MOTIFS & ICÔNES SVG INLINE (aucune librairie d'icônes)
 // ============================================================================
+
+/**
+ * Séparateur courbé organique entre deux sections.
+ * `from` = couleur de la section précédente (fond du bloc), `to` = couleur de la suivante (vague).
+ * Purement décoratif : aria-hidden, pointer-events-none, aucun débordement horizontal.
+ */
+function CurveDivider({
+  from,
+  to,
+  flip = false,
+}: {
+  from: string;
+  to: string;
+  flip?: boolean;
+}) {
+  return (
+    <div className="curve-svg" aria-hidden="true" style={{ backgroundColor: from }}>
+      <svg
+        viewBox="0 0 1440 64"
+        preserveAspectRatio="none"
+        className="w-full h-full block pointer-events-none"
+      >
+        <path
+          d={
+            flip
+              ? "M0 64 L1440 64 L1440 22 C1180 54 980 6 720 30 C470 52 240 60 0 18 Z"
+              : "M0 64 L1440 64 L1440 18 C1200 60 980 6 720 30 C470 52 220 58 0 22 Z"
+          }
+          fill={to}
+        />
+        {/* Filet de couture pointillé qui épouse la courbe */}
+        <path
+          d={
+            flip
+              ? "M0 18 C240 60 470 52 720 30 C980 6 1180 54 1440 22"
+              : "M0 22 C220 58 470 52 720 30 C980 6 1200 60 1440 18"
+          }
+          fill="none"
+          stroke="#B4532A"
+          strokeOpacity="0.3"
+          strokeWidth="1"
+          strokeDasharray="6 8"
+          vectorEffect="non-scaling-stroke"
+        />
+      </svg>
+    </div>
+  );
+}
+
+/**
+ * Arcs concentriques dessinés au trait fin (décor de section).
+ */
+function ArcMotif({
+  className = "",
+  color = "currentColor",
+  rings = 3,
+}: {
+  className?: string;
+  color?: string;
+  rings?: number;
+}) {
+  return (
+    <svg
+      viewBox="0 0 220 220"
+      fill="none"
+      aria-hidden="true"
+      className={`pointer-events-none ${className}`}
+    >
+      {Array.from({ length: rings }, (_, i) => (
+        <circle
+          key={i}
+          cx="110"
+          cy="110"
+          r={34 + i * 26}
+          stroke={color}
+          strokeWidth={i === 0 ? 1.4 : 1}
+          strokeDasharray={i % 2 === 1 ? "3 7" : undefined}
+          opacity={0.9 - i * 0.22}
+        />
+      ))}
+      <circle cx="110" cy="110" r="4" fill={color} opacity="0.85" />
+    </svg>
+  );
+}
 
 /**
  * Ligne de couture pointillée qui se « coud » de gauche à droite au scroll (stroke-dashoffset sur masque SVG).
@@ -1263,7 +1372,20 @@ function TestimonialsRotator({ items }: { items: TestimonialItem[] }) {
       </div>
 
       <div
-        className="mt-8 flex flex-wrap items-center gap-5"
+        className="relative mt-8 h-1 w-full max-w-xs overflow-hidden rounded-full bg-[#231F1B]/10"
+        aria-hidden="true"
+      >
+        <span
+          className="absolute left-0 top-0 bottom-0 bg-[#B4532A] transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
+          style={{
+            width: `${100 / Math.max(1, items.length)}%`,
+            transform: `translate3d(${activeIdx * 100}%, 0, 0)`,
+          }}
+        />
+      </div>
+
+      <div
+        className="mt-5 flex flex-wrap items-center gap-2 sm:gap-5"
         role="tablist"
         aria-label="Choisir un témoignage"
       >
@@ -1276,7 +1398,7 @@ function TestimonialsRotator({ items }: { items: TestimonialItem[] }) {
               role="tab"
               aria-selected={isCurrent}
               onClick={() => setActiveIdx(idx)}
-              className={`group inline-flex items-center gap-2 py-2 text-xs uppercase tracking-[0.16em] transition-colors cursor-pointer ${
+              className={`group inline-flex items-center gap-2 px-1 min-h-[44px] text-xs uppercase tracking-[0.16em] transition-colors cursor-pointer pressable ${
                 isCurrent
                   ? "text-[#B4532A] font-medium"
                   : "text-[#231F1B]/55 hover:text-[#231F1B]"
@@ -1635,11 +1757,30 @@ function AtelierExperience() {
             : "bg-transparent border-transparent"
         }`}
       >
-        <div className="max-w-6xl mx-auto px-5 sm:px-8 py-4 flex items-center justify-between gap-4">
+        <div className="max-w-6xl mx-auto px-5 sm:px-8 py-3.5 sm:py-4 flex items-center justify-between gap-4">
           <a
             href="#haut"
-            className="font-serif-display text-xl sm:text-2xl tracking-[-0.02em] text-[#231F1B] hover:text-[#B4532A] transition-colors duration-300"
+            className="group inline-flex items-center gap-2 sm:gap-2.5 font-serif-display text-base xs:text-lg sm:text-2xl tracking-[-0.02em] text-[#231F1B] hover:text-[#B4532A] transition-colors duration-300 min-h-[44px] whitespace-nowrap"
           >
+            {/* Monogramme : cercle de couture et aiguille */}
+            <svg
+              viewBox="0 0 28 28"
+              aria-hidden="true"
+              className="w-6 h-6 xs:w-7 xs:h-7 shrink-0 text-[#B4532A] btn-icon-spin"
+              fill="none"
+            >
+              <circle
+                cx="14"
+                cy="14"
+                r="11.5"
+                stroke="currentColor"
+                strokeWidth="1.3"
+                strokeDasharray="2.6 3.2"
+                strokeLinecap="round"
+              />
+              <path d="M8.5 19.5L18 9.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+              <circle cx="19" cy="8.6" r="2.1" fill="#D9A441" />
+            </svg>
             {SITE_CONFIG.brandName}
           </a>
 
@@ -1647,89 +1788,126 @@ function AtelierExperience() {
             className="hidden md:flex items-center gap-8 text-sm text-[#231F1B]/80"
             aria-label="Navigation principale"
           >
-            <a href="#atelier" className="nav-link-wipe hover:text-[#B4532A] transition-colors py-1">
-              L'atelier
-            </a>
-            <a href="#services" className="nav-link-wipe hover:text-[#B4532A] transition-colors py-1">
-              Services
-            </a>
-            <a href="#galerie" className="nav-link-wipe hover:text-[#B4532A] transition-colors py-1">
-              Créations
-            </a>
-            <a href="#demarche" className="nav-link-wipe hover:text-[#B4532A] transition-colors py-1">
-              Démarche
-            </a>
+            {[
+              { href: "#atelier", label: "L'atelier" },
+              { href: "#services", label: "Services" },
+              { href: "#galerie", label: "Créations" },
+              { href: "#demarche", label: "Démarche" },
+            ].map((item) => (
+              <a
+                key={item.href}
+                href={item.href}
+                className="nav-link-wipe hover:text-[#B4532A] transition-colors py-2 -my-1"
+              >
+                {item.label}
+              </a>
+            ))}
           </nav>
 
           <div className="flex items-center gap-3">
             <Magnetic strength={0.16}>
               <a
                 href="#devis"
-                className="group/cmd relative overflow-hidden inline-flex items-center justify-center px-4 sm:px-5 py-2.5 text-sm font-medium bg-[#231F1B] text-[#F5EFE6] rounded-sm active:scale-[0.98] transition-transform duration-300 ease-out min-h-[42px]"
+                className="group/cmd relative overflow-hidden inline-flex items-center justify-center px-4 sm:px-5 py-2.5 text-sm font-medium bg-[#231F1B] text-[#F5EFE6] rounded-sm active:scale-[0.97] transition-transform duration-300 ease-out min-h-[44px] pressable"
               >
                 <span
                   aria-hidden="true"
                   className="absolute inset-0 bg-[#B4532A] origin-left scale-x-0 group-hover/cmd:scale-x-100 transition-transform duration-300 ease-out"
                 />
-                <span className="relative z-10">Commander</span>
+                <span className="relative z-10 flex items-center gap-2">
+                  Commander
+                  <span className="btn-arrow inline-flex">
+                    <ArrowIcon />
+                  </span>
+                </span>
               </a>
             </Magnetic>
             <button
               type="button"
               onClick={() => setMobileNavOpen((open) => !open)}
-              className="md:hidden inline-flex items-center justify-center w-11 h-11 border border-[#231F1B]/20 text-[#231F1B] rounded-sm active:scale-[0.98] transition-transform duration-300"
+              className="md:hidden inline-flex items-center justify-center w-11 h-11 border border-[#231F1B]/20 text-[#231F1B] rounded-sm active:scale-[0.94] transition-[transform,border-color,color] duration-300 pressable"
               aria-expanded={mobileNavOpen}
+              aria-controls="mobile-nav"
               aria-label={mobileNavOpen ? "Fermer le menu" : "Ouvrir le menu"}
             >
-              {mobileNavOpen ? <CloseIcon /> : <MenuIcon />}
+              <span className={`inline-flex transition-transform duration-300 ease-out ${mobileNavOpen ? "rotate-90" : "rotate-0"}`}>
+                {mobileNavOpen ? <CloseIcon /> : <MenuIcon />}
+              </span>
             </button>
           </div>
         </div>
 
-        {/* Menu mobile repliable */}
-        {mobileNavOpen && (
+        {/* Menu mobile : panneau qui glisse et s'efface (transform/opacity uniquement) */}
+        <div
+          id="mobile-nav"
+          className={`md:hidden grid transition-[grid-template-rows,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            mobileNavOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0 pointer-events-none"
+          }`}
+          aria-hidden={!mobileNavOpen}
+        >
           <nav
             aria-label="Navigation mobile"
-            className="md:hidden border-t border-[#231F1B]/12 bg-[#F5EFE6] px-5 py-4 flex flex-col gap-1"
+            className="overflow-hidden border-t border-[#231F1B]/12 bg-[#F5EFE6]/98 backdrop-blur-sm"
           >
-            {[
-              { href: "#atelier", label: "L'atelier" },
-              { href: "#services", label: "Services" },
-              { href: "#galerie", label: "Créations" },
-              { href: "#demarche", label: "Démarche" },
-              { href: "#devis", label: "Prendre rendez-vous" },
-            ].map((item) => (
-              <a
-                key={item.href}
-                href={item.href}
-                onClick={() => setMobileNavOpen(false)}
-                className="py-3 text-base text-[#231F1B] border-b border-[#231F1B]/8 last:border-b-0 hover:text-[#B4532A] transition-colors"
-              >
-                {item.label}
-              </a>
-            ))}
+            <div className="px-5 py-3 flex flex-col">
+              {[
+                { href: "#atelier", label: "L'atelier", n: "01" },
+                { href: "#services", label: "Services", n: "02" },
+                { href: "#galerie", label: "Créations", n: "03" },
+                { href: "#demarche", label: "Démarche", n: "04" },
+                { href: "#devis", label: "Prendre rendez-vous", n: "05" },
+              ].map((item, i) => (
+                <a
+                  key={item.href}
+                  href={item.href}
+                  onClick={() => setMobileNavOpen(false)}
+                  tabIndex={mobileNavOpen ? 0 : -1}
+                  style={{ transitionDelay: mobileNavOpen ? `${80 + i * 45}ms` : "0ms" }}
+                  className={`group flex items-center gap-4 py-3.5 min-h-[48px] text-base text-[#231F1B] border-b border-[#231F1B]/8 last:border-b-0 transition-[color,transform,opacity] duration-500 ease-out active:text-[#B4532A] active:translate-x-1 hover:text-[#B4532A] ${
+                    mobileNavOpen ? "opacity-100 translate-y-0" : "opacity-0 -translate-y-1"
+                  }`}
+                >
+                  <span className="font-serif-display text-[11px] text-[#B4532A]/80 w-5">{item.n}</span>
+                  <span className="flex-1">{item.label}</span>
+                  <span className="btn-arrow text-[#B4532A]/70 inline-flex">
+                    <ArrowIcon />
+                  </span>
+                </a>
+              ))}
+            </div>
           </nav>
-        )}
+        </div>
       </header>
 
       <main>
         {/* ==================================================================
             2. HERO — Composition asymétrique avec chevauchement image & texte
            ================================================================== */}
-        <section className="relative pt-8 pb-16 sm:pt-12 sm:pb-24 lg:pt-16 lg:pb-28">
-          <div className="max-w-6xl mx-auto px-5 sm:px-8">
+        <section className="relative pt-6 pb-16 sm:pt-12 sm:pb-24 lg:pt-16 lg:pb-28 overflow-x-clip">
+          {/* Décor organique : blob ocre et arcs à la couture (purement décoratif) */}
+          <div
+            aria-hidden="true"
+            className="organic-blob w-[420px] h-[420px] -top-24 -right-32 sm:w-[560px] sm:h-[560px] sm:-right-40 opacity-70"
+          />
+          <ArcMotif
+            className="organic-arc hidden sm:block -left-24 top-16 w-64 h-64 text-[#B4532A]/45"
+            rings={3}
+            color="#B4532A"
+          />
+          <div className="max-w-6xl mx-auto px-5 sm:px-8 relative">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-8 items-center">
               {/* Colonne texte qui chevauche légèrement l'image principale sur grand écran */}
               <div className="lg:col-span-7 relative z-10">
                 <p
-                  className={`text-xs uppercase tracking-[0.2em] text-[#B4532A] font-medium mb-5 transition-[opacity,transform] duration-700 ease-out ${
+                  className={`inline-flex items-center gap-2.5 text-[11px] sm:text-xs uppercase tracking-[0.2em] text-[#B4532A] font-medium mb-5 transition-[opacity,transform] duration-700 ease-out ${
                     heroStarted ? "opacity-100 translate-y-0" : "opacity-0 translate-y-3"
                   }`}
                 >
+                  <span className="inline-block w-6 h-px bg-[#B4532A]" aria-hidden="true" />
                   {SITE_CONFIG.hero.eyebrow} — {SITE_CONFIG.seamstressName}
                 </p>
 
-                <h1 className="font-serif-display text-[2.55rem] leading-[1.06] sm:text-6xl lg:text-[4.35rem] lg:leading-[1.03] tracking-[-0.025em] text-[#231F1B] lg:-mr-24">
+                <h1 className="font-serif-display text-[2.5rem] xs:text-[2.7rem] leading-[1.06] sm:text-6xl lg:text-[4.35rem] lg:leading-[1.03] tracking-[-0.025em] text-[#231F1B] lg:-mr-24">
                   <KineticHeroWords
                     text={SITE_CONFIG.hero.headlineBefore}
                     baseDelay={60}
@@ -1769,16 +1947,18 @@ function AtelierExperience() {
                   <Magnetic strength={0.16}>
                     <a
                       href="#galerie"
-                      className="inline-flex items-center gap-2.5 px-6 py-3.5 bg-[#B4532A] text-[#F5EFE6] text-sm font-medium rounded-sm hover:bg-[#994320] active:scale-[0.98] transition-[background-color,transform] duration-300 ease-out min-h-[48px]"
+                      className="group inline-flex items-center gap-2.5 px-6 py-3.5 bg-[#B4532A] text-[#F5EFE6] text-sm font-medium rounded-sm hover:bg-[#994320] active:scale-[0.97] transition-[background-color,transform] duration-300 ease-out min-h-[48px] pressable"
                     >
                       <span>{SITE_CONFIG.hero.primaryCta}</span>
-                      <ArrowIcon />
+                      <span className="btn-arrow inline-flex">
+                        <ArrowIcon />
+                      </span>
                     </a>
                   </Magnetic>
                   <Magnetic strength={0.16}>
                     <a
                       href="#devis"
-                      className="inline-flex items-center gap-2 px-6 py-3.5 border border-[#231F1B]/30 text-[#231F1B] text-sm font-medium rounded-sm hover:border-[#B4532A] hover:text-[#B4532A] active:scale-[0.98] transition-[border-color,color,transform] duration-300 ease-out min-h-[48px]"
+                      className="group inline-flex items-center gap-2 px-6 py-3.5 border border-[#231F1B]/30 text-[#231F1B] text-sm font-medium rounded-sm hover:border-[#B4532A] hover:text-[#B4532A] active:scale-[0.97] transition-[border-color,color,transform] duration-300 ease-out min-h-[48px] pressable"
                     >
                       {SITE_CONFIG.hero.secondaryCta}
                     </a>
@@ -1804,13 +1984,20 @@ function AtelierExperience() {
                       spotlightColor="rgba(217, 164, 65, 0.16)"
                       spotlightSize={420}
                     >
-                      <div className="aspect-[3/4] w-full overflow-hidden bg-[#DFD2C0] group">
-                        <EditorialImage
-                          src={heroMainPhoto.src}
-                          alt={heroMainPhoto.alt}
-                          eager
-                          className="w-full h-full object-cover editorial-img"
+                      <div className="relative aspect-[3/4] w-full">
+                        {/* Cadre décalé à la couture derrière l'image */}
+                        <span
+                          aria-hidden="true"
+                          className="absolute inset-0 translate-x-3 translate-y-3 sm:translate-x-4 sm:translate-y-4 border border-[#B4532A]/35 pointer-events-none"
                         />
+                        <div className="relative aspect-[3/4] w-full overflow-hidden bg-[#DFD2C0] group">
+                          <EditorialImage
+                            src={heroMainPhoto.src}
+                            alt={heroMainPhoto.alt}
+                            eager
+                            className="w-full h-full object-cover editorial-img"
+                          />
+                        </div>
                       </div>
                     </TactileCard>
 
@@ -1845,14 +2032,22 @@ function AtelierExperience() {
         {/* Ruban éditorial lent (pause au survol) */}
         <AtelierCraftMarquee />
 
+        {/* Vague entre le ruban indigo et la section À propos */}
+        <CurveDivider from="#24324A" to="#EDE3D5" />
+
         {/* ==================================================================
             3. À PROPOS — Portrait, récit personnel et signature manuscrite
            ================================================================== */}
-        <section id="atelier" className="bg-[#EDE3D5] py-16 sm:py-24 lg:py-28">
-          <div className="max-w-6xl mx-auto px-5 sm:px-8">
+        <section id="atelier" className="relative bg-[#EDE3D5] pt-12 pb-16 sm:pt-16 sm:pb-24 lg:pt-20 lg:pb-28 overflow-x-clip">
+          <ArcMotif
+            className="organic-arc hidden lg:block -right-28 bottom-10 w-72 h-72"
+            rings={4}
+            color="#24324A"
+          />
+          <div className="max-w-6xl mx-auto px-5 sm:px-8 relative">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-center">
               {/* Portrait éditorial avec parallaxe douce */}
-              <Reveal className="lg:col-span-5">
+              <Reveal className="lg:col-span-5" variant="left">
                 <ParallaxLayer range={18}>
                   <div className="relative max-w-md mx-auto lg:mx-0">
                     <TactileCard
@@ -1860,12 +2055,19 @@ function AtelierExperience() {
                       spotlightColor="rgba(180, 83, 42, 0.14)"
                       spotlightSize={380}
                     >
-                      <div className="aspect-[4/5] overflow-hidden bg-[#DFD2C0] group">
-                        <EditorialImage
-                          src={aboutPhoto.src}
-                          alt={aboutPhoto.alt}
-                          className="w-full h-full object-cover editorial-img"
+                      <div className="relative">
+                        {/* Arche fine décalée derrière le portrait */}
+                        <span
+                          aria-hidden="true"
+                          className="absolute -inset-3 sm:-inset-4 rounded-t-[999px] border border-[#B4532A]/30 pointer-events-none"
                         />
+                        <div className="relative aspect-[4/5] overflow-hidden bg-[#DFD2C0] group">
+                          <EditorialImage
+                            src={aboutPhoto.src}
+                            alt={aboutPhoto.alt}
+                            className="w-full h-full object-cover editorial-img"
+                          />
+                        </div>
                       </div>
                     </TactileCard>
                     <div className="mt-3 flex items-center justify-between text-xs text-[#231F1B]/65">
@@ -1898,10 +2100,14 @@ function AtelierExperience() {
                 </div>
 
                 <dl className="mt-8 pt-6 border-t border-[#231F1B]/15 grid grid-cols-1 sm:grid-cols-3 gap-5">
-                  {SITE_CONFIG.about.facts.map((fact) => (
-                    <div key={fact.label}>
+                  {SITE_CONFIG.about.facts.map((fact, i) => (
+                    <div key={fact.label} className="group relative pl-4">
+                      <span
+                        aria-hidden="true"
+                        className="absolute left-0 top-1 bottom-1 w-px bg-[#B4532A]/40 origin-top scale-y-0 group-hover:scale-y-100 transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                      />
                       <dt className="text-[11px] uppercase tracking-[0.16em] text-[#231F1B]/60">
-                        {fact.label}
+                        {String(i + 1).padStart(2, "0")} — {fact.label}
                       </dt>
                       <dd className="mt-1 font-serif-display text-lg text-[#231F1B]">
                         {fact.value}
@@ -1923,12 +2129,12 @@ function AtelierExperience() {
           </div>
         </section>
 
-        <StitchDivider />
+        <CurveDivider from="#EDE3D5" to="#F5EFE6" flip />
 
         {/* ==================================================================
             4. SERVICES — Liste éditoriale (5 prestations avec tarifs FCFA)
            ================================================================== */}
-        <section id="services" className="bg-[#F5EFE6] py-16 sm:py-24 lg:py-28">
+        <section id="services" className="bg-[#F5EFE6] pt-12 pb-16 sm:pt-16 sm:pb-24 lg:pt-20 lg:pb-28">
           <div className="max-w-6xl mx-auto px-5 sm:px-8">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
               {/* Colonne gauche fixe sur desktop */}
@@ -1946,6 +2152,7 @@ function AtelierExperience() {
                 <p className="mt-6 font-hand text-2xl text-[#24324A]">
                   Tissu fourni par vous ou choisi ensemble.
                 </p>
+                <ArcMotif className="hidden lg:block mt-10 w-36 h-36 text-[#B4532A]/40" rings={3} color="#B4532A" />
               </Reveal>
 
               {/* Liste éditoriale des 5 services */}
@@ -1958,8 +2165,13 @@ function AtelierExperience() {
                       spotlightSize={440}
                       className="rounded-sm"
                     >
-                      <article className="px-3 -mx-3 py-7 sm:py-8 border-b border-[#231F1B]/15 grid grid-cols-1 sm:grid-cols-12 gap-4 sm:gap-6 items-baseline group">
-                        <span className="sm:col-span-1 font-serif-display text-sm text-[#B4532A]">
+                      <article className="relative px-3 -mx-3 py-7 sm:py-8 border-b border-[#231F1B]/15 grid grid-cols-1 sm:grid-cols-12 gap-4 sm:gap-6 items-baseline group overflow-hidden">
+                        {/* Filet terracotta qui se dessine au survol (scaleX GPU) */}
+                        <span
+                          aria-hidden="true"
+                          className="absolute left-0 right-0 bottom-0 h-[2px] bg-[#B4532A] origin-left scale-x-0 group-hover:scale-x-100 transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                        />
+                        <span className="sm:col-span-1 font-serif-display text-sm text-[#B4532A] transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:-translate-y-0.5">
                           {service.number}
                         </span>
 
@@ -1991,10 +2203,12 @@ function AtelierExperience() {
 
         <StitchDivider />
 
+        <CurveDivider from="#F5EFE6" to="#EDE3D5" />
+
         {/* ==================================================================
             5. GALERIE — Pièce du mois, filtres, masonry 12 photos & lightbox
            ================================================================== */}
-        <section id="galerie" className="bg-[#EDE3D5] py-16 sm:py-24 lg:py-28">
+        <section id="galerie" className="bg-[#EDE3D5] pt-12 pb-16 sm:pt-16 sm:pb-24 lg:pt-20 lg:pb-28">
           <div className="max-w-6xl mx-auto px-5 sm:px-8">
             <Reveal>
               <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
@@ -2083,15 +2297,29 @@ function AtelierExperience() {
                       <button
                         type="button"
                         onClick={() => openLightbox(index)}
-                        className="block w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#B4532A] cursor-pointer"
+                        className="block w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[#B4532A] cursor-pointer pressable"
                         aria-label={`Voir en grand : ${photo.alt}`}
                       >
-                        <div className={`w-full overflow-hidden bg-[#DFD2C0] ${photo.crop}`}>
+                        <div className={`relative w-full overflow-hidden bg-[#DFD2C0] ${photo.crop}`}>
                           <EditorialImage
                             src={photo.src}
                             alt={photo.alt}
                             className="w-full h-full object-cover editorial-img"
                           />
+                          {/* Voile discret + loupe au survol (opacité/transform seulement) */}
+                          <span
+                            aria-hidden="true"
+                            className="absolute inset-0 bg-[#231F1B]/25 opacity-0 group-hover:opacity-100 transition-opacity duration-500 ease-out pointer-events-none"
+                          />
+                          <span
+                            aria-hidden="true"
+                            className="absolute right-3 bottom-3 inline-flex items-center justify-center w-9 h-9 rounded-full bg-[#F5EFE6]/95 text-[#231F1B] opacity-0 translate-y-2 scale-90 group-hover:opacity-100 group-hover:translate-y-0 group-hover:scale-100 transition-[opacity,transform] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] pointer-events-none"
+                          >
+                            <svg viewBox="0 0 20 20" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.6">
+                              <circle cx="8.5" cy="8.5" r="5" />
+                              <path d="M12.5 12.5L17 17" strokeLinecap="round" />
+                            </svg>
+                          </span>
                         </div>
                       </button>
                       <figcaption className="mt-2.5 flex items-baseline justify-between gap-3 transition-transform duration-300 ease-out group-hover:-translate-y-1">
@@ -2112,11 +2340,17 @@ function AtelierExperience() {
 
         <StitchDivider />
 
+        <CurveDivider from="#EDE3D5" to="#F5EFE6" flip />
+
         {/* ==================================================================
             6. DÉMARCHE — Ligne verticale au scroll & numéros révélés au passage
            ================================================================== */}
-        <section id="demarche" className="bg-[#F5EFE6] py-16 sm:py-24 lg:py-28">
-          <div className="max-w-6xl mx-auto px-5 sm:px-8">
+        <section id="demarche" className="relative bg-[#F5EFE6] pt-12 pb-16 sm:pt-16 sm:pb-24 lg:pt-20 lg:pb-28 overflow-x-clip">
+        <div
+          aria-hidden="true"
+          className="organic-blob hidden lg:block w-[380px] h-[380px] -left-40 top-1/3 opacity-60"
+        />
+          <div className="max-w-6xl mx-auto px-5 sm:px-8 relative">
             <Reveal>
               <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-14">
                 <div>
@@ -2139,10 +2373,12 @@ function AtelierExperience() {
 
         <StitchDivider />
 
+        <CurveDivider from="#F5EFE6" to="#EDE3D5" />
+
         {/* ==================================================================
             7. TÉMOIGNAGES — Crossfade lent (6 s, pause au survol) + guillemet SVG
            ================================================================== */}
-        <section className="bg-[#EDE3D5] py-16 sm:py-24">
+        <section className="bg-[#EDE3D5] pt-12 pb-16 sm:pt-16 sm:pb-24 lg:pb-28">
           <div className="max-w-6xl mx-auto px-5 sm:px-8">
             <Reveal>
               <p className="text-xs uppercase tracking-[0.18em] text-[#B4532A] font-medium">
@@ -2159,10 +2395,12 @@ function AtelierExperience() {
 
         <StitchDivider />
 
+        <CurveDivider from="#EDE3D5" to="#F5EFE6" flip />
+
         {/* ==================================================================
             8. FORMULAIRE DE DEVIS WHATSAPP & COORDONNÉES
            ================================================================== */}
-        <section id="devis" className="bg-[#F5EFE6] py-16 sm:py-24 lg:py-28">
+        <section id="devis" className="bg-[#F5EFE6] pt-12 pb-16 sm:pt-16 sm:pb-24 lg:pt-20 lg:pb-28">
           <div className="max-w-6xl mx-auto px-5 sm:px-8">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-14 items-start">
               {/* Formulaire */}
@@ -2193,7 +2431,7 @@ function AtelierExperience() {
                         value={formState.name}
                         onChange={(e) => setFormState({ ...formState, name: e.target.value })}
                         placeholder="Ex. Sandrine Mballa"
-                        className="w-full px-4 py-3 bg-[#EDE3D5]/55 border border-[#231F1B]/20 text-[#231F1B] placeholder:text-[#231F1B]/40 text-sm rounded-sm focus:outline-none focus:border-[#B4532A] transition-colors"
+                        className="w-full px-4 py-3 min-h-[48px] bg-[#EDE3D5]/55 border border-[#231F1B]/20 text-[#231F1B] placeholder:text-[#231F1B]/40 text-sm rounded-sm focus:outline-none focus:border-[#B4532A] focus:bg-[#F5EFE6] transition-[border-color,background-color] duration-300"
                       />
                     </div>
 
@@ -2211,7 +2449,7 @@ function AtelierExperience() {
                         value={formState.phone}
                         onChange={(e) => setFormState({ ...formState, phone: e.target.value })}
                         placeholder="Ex. 6 78 64 91 68"
-                        className="w-full px-4 py-3 bg-[#EDE3D5]/55 border border-[#231F1B]/20 text-[#231F1B] placeholder:text-[#231F1B]/40 text-sm rounded-sm focus:outline-none focus:border-[#B4532A] transition-colors"
+                        className="w-full px-4 py-3 min-h-[48px] bg-[#EDE3D5]/55 border border-[#231F1B]/20 text-[#231F1B] placeholder:text-[#231F1B]/40 text-sm rounded-sm focus:outline-none focus:border-[#B4532A] focus:bg-[#F5EFE6] transition-[border-color,background-color] duration-300"
                       />
                     </div>
                   </div>
@@ -2228,7 +2466,7 @@ function AtelierExperience() {
                         id="quote-garment"
                         value={formState.garment}
                         onChange={(e) => setFormState({ ...formState, garment: e.target.value })}
-                        className="w-full px-4 py-3 bg-[#EDE3D5]/55 border border-[#231F1B]/20 text-[#231F1B] text-sm rounded-sm focus:outline-none focus:border-[#B4532A] transition-colors"
+                        className="w-full px-4 py-3 min-h-[48px] bg-[#EDE3D5]/55 border border-[#231F1B]/20 text-[#231F1B] text-sm rounded-sm focus:outline-none focus:border-[#B4532A] focus:bg-[#F5EFE6] transition-[border-color,background-color] duration-300"
                       >
                         {SITE_CONFIG.quoteForm.garmentOptions.map((option) => (
                           <option key={option} value={option}>
@@ -2250,7 +2488,7 @@ function AtelierExperience() {
                         type="date"
                         value={formState.date}
                         onChange={(e) => setFormState({ ...formState, date: e.target.value })}
-                        className="w-full px-4 py-3 bg-[#EDE3D5]/55 border border-[#231F1B]/20 text-[#231F1B] text-sm rounded-sm focus:outline-none focus:border-[#B4532A] transition-colors"
+                        className="w-full px-4 py-3 min-h-[48px] bg-[#EDE3D5]/55 border border-[#231F1B]/20 text-[#231F1B] text-sm rounded-sm focus:outline-none focus:border-[#B4532A] focus:bg-[#F5EFE6] transition-[border-color,background-color] duration-300"
                       />
                     </div>
                   </div>
@@ -2268,7 +2506,7 @@ function AtelierExperience() {
                       value={formState.message}
                       onChange={(e) => setFormState({ ...formState, message: e.target.value })}
                       placeholder="Ex. J'ai 6 yards de wax pour une robe midi à manches courtes, disponible samedi matin pour les mesures."
-                      className="w-full px-4 py-3 bg-[#EDE3D5]/55 border border-[#231F1B]/20 text-[#231F1B] placeholder:text-[#231F1B]/40 text-sm rounded-sm focus:outline-none focus:border-[#B4532A] transition-colors resize-y"
+                      className="w-full px-4 py-3 min-h-[48px] bg-[#EDE3D5]/55 border border-[#231F1B]/20 text-[#231F1B] placeholder:text-[#231F1B]/40 text-sm rounded-sm focus:outline-none focus:border-[#B4532A] focus:bg-[#F5EFE6] transition-[border-color,background-color] duration-300 resize-y"
                     />
                   </div>
 
@@ -2283,7 +2521,7 @@ function AtelierExperience() {
                       <button
                         type="submit"
                         disabled={submitStatus === "sending"}
-                        className="inline-flex items-center justify-center gap-2.5 px-7 py-3.5 bg-[#B4532A] text-[#F5EFE6] text-sm font-medium rounded-sm hover:bg-[#994320] active:scale-[0.98] disabled:opacity-75 transition-[background-color,transform] duration-300 ease-out cursor-pointer min-h-[48px]"
+                        className="group inline-flex items-center justify-center gap-2.5 px-7 py-3.5 bg-[#B4532A] text-[#F5EFE6] text-sm font-medium rounded-sm hover:bg-[#994320] active:scale-[0.97] disabled:opacity-75 transition-[background-color,transform] duration-300 ease-out cursor-pointer min-h-[48px] pressable"
                       >
                         {submitStatus === "sending" ? (
                           <>
@@ -2301,7 +2539,9 @@ function AtelierExperience() {
                         ) : (
                           <>
                             <span>Envoyer sur WhatsApp</span>
-                            <ArrowIcon />
+                            <span className="btn-arrow inline-flex">
+                              <ArrowIcon />
+                            </span>
                           </>
                         )}
                       </button>
@@ -2312,7 +2552,7 @@ function AtelierExperience() {
                         href={whatsappUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-sm underline underline-offset-4 text-[#24324A] hover:text-[#B4532A] transition-colors"
+                        className="text-sm underline underline-offset-4 text-[#24324A] hover:text-[#B4532A] transition-colors min-h-[44px] inline-flex items-center"
                       >
                         Ouvrir WhatsApp manuellement
                       </a>
@@ -2327,19 +2567,30 @@ function AtelierExperience() {
                   maxTilt={4.5}
                   spotlightColor="rgba(217, 164, 65, 0.22)"
                   spotlightSize={420}
-                  className="bg-[#24324A] text-[#F5EFE6] p-7 sm:p-9"
+                  className="relative overflow-hidden bg-[#24324A] text-[#F5EFE6] p-7 sm:p-9"
                 >
-                  <p className="text-xs uppercase tracking-[0.18em] text-[#D9A441]">
+                  {/* Arc décoratif discret dans l'angle de la carte indigo */}
+                  <svg
+                    viewBox="0 0 160 160"
+                    aria-hidden="true"
+                    className="absolute -right-10 -top-10 w-40 h-40 pointer-events-none opacity-50"
+                    fill="none"
+                  >
+                    <circle cx="80" cy="80" r="36" stroke="#D9A441" strokeWidth="1" strokeDasharray="3 6" />
+                    <circle cx="80" cy="80" r="56" stroke="#F5EFE6" strokeOpacity="0.25" strokeWidth="1" />
+                    <circle cx="80" cy="80" r="72" stroke="#D9A441" strokeOpacity="0.5" strokeWidth="1" />
+                  </svg>
+                  <p className="relative text-xs uppercase tracking-[0.18em] text-[#D9A441]">
                     Passer à l'atelier
                   </p>
-                  <h3 className="mt-2 font-serif-display text-2xl sm:text-3xl">
+                  <h3 className="relative mt-2 font-serif-display text-2xl sm:text-3xl">
                     {SITE_CONFIG.brandName}
                   </h3>
-                  <p className="mt-1 font-hand text-xl text-[#F5EFE6]/85">
+                  <p className="relative mt-1 font-hand text-xl text-[#F5EFE6]/85">
                     {SITE_CONFIG.seamstressName} — {SITE_CONFIG.tagline}
                   </p>
 
-                  <ul className="mt-7 space-y-4 text-sm text-[#F5EFE6]/90">
+                  <ul className="relative mt-7 space-y-4 text-sm text-[#F5EFE6]/90">
                     <li className="flex items-start gap-3">
                       <PinIcon />
                       <span>{SITE_CONFIG.address}</span>
@@ -2348,23 +2599,25 @@ function AtelierExperience() {
                       <PhoneIcon />
                       <a
                         href={`tel:${SITE_CONFIG.phone.replace(/\s+/g, "")}`}
-                        className="hover:text-[#D9A441] transition-colors"
+                        className="group inline-flex items-center min-h-[44px] hover:text-[#D9A441] transition-colors"
                       >
-                        {SITE_CONFIG.phone}
+                        <span className="bg-[linear-gradient(currentColor,currentColor)] bg-[length:0%_1px] bg-no-repeat bg-left-bottom hover:bg-[length:100%_1px] transition-[background-size] duration-500">
+                          {SITE_CONFIG.phone}
+                        </span>
                       </a>
                     </li>
                     <li className="flex items-center gap-3">
                       <MailIcon />
                       <a
                         href={`mailto:${SITE_CONFIG.email}`}
-                        className="hover:text-[#D9A441] transition-colors break-all"
+                        className="inline-flex items-center min-h-[44px] hover:text-[#D9A441] transition-colors break-all"
                       >
                         {SITE_CONFIG.email}
                       </a>
                     </li>
                   </ul>
 
-                  <div className="mt-7 pt-6 border-t border-[#F5EFE6]/15">
+                  <div className="relative mt-7 pt-6 border-t border-[#F5EFE6]/15">
                     <p className="text-xs uppercase tracking-[0.16em] text-[#D9A441] mb-3">
                       Horaires d'ouverture
                     </p>
@@ -2375,16 +2628,19 @@ function AtelierExperience() {
                     </ul>
                   </div>
 
-                  <div className="mt-7 pt-6 border-t border-[#F5EFE6]/15 flex flex-wrap gap-5 text-xs uppercase tracking-[0.16em]">
+                  <div className="relative mt-7 pt-6 border-t border-[#F5EFE6]/15 flex flex-wrap gap-x-5 gap-y-0 text-xs uppercase tracking-[0.16em]">
                     {SITE_CONFIG.socials.map((social) => (
                       <a
                         key={social.label}
                         href={social.href}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="text-[#F5EFE6]/85 hover:text-[#D9A441] transition-colors py-1"
+                        className="group inline-flex items-center gap-1.5 min-h-[44px] text-[#F5EFE6]/85 hover:text-[#D9A441] transition-colors"
                       >
                         {social.label}
+                        <span aria-hidden="true" className="btn-arrow inline-flex text-[10px]">
+                          ↗
+                        </span>
                       </a>
                     ))}
                   </div>
@@ -2408,10 +2664,12 @@ function AtelierExperience() {
           </div>
           <a
             href="#haut"
-            className="inline-flex items-center gap-2 text-xs uppercase tracking-[0.16em] text-[#231F1B] hover:text-[#B4532A] transition-colors py-2"
+            className="group inline-flex items-center gap-2 text-xs uppercase tracking-[0.16em] text-[#231F1B] hover:text-[#B4532A] transition-colors py-2 min-h-[44px]"
           >
             <span>Haut de page</span>
-            <ArrowIcon direction="up" />
+            <span className="btn-arrow inline-flex -rotate-90 group-hover:-translate-y-1">
+              <ArrowIcon direction="up" />
+            </span>
           </a>
         </div>
       </footer>
@@ -2443,15 +2701,16 @@ function AtelierExperience() {
               <button
                 type="button"
                 onClick={closeLightbox}
-                className="inline-flex items-center justify-center w-10 h-10 text-[#231F1B] hover:text-[#B4532A] transition-colors cursor-pointer"
+                className="inline-flex items-center justify-center w-11 h-11 -mr-1 text-[#231F1B] hover:text-[#B4532A] hover:rotate-90 transition-[color,transform] duration-300 cursor-pointer rounded-full pressable"
                 aria-label="Fermer l'aperçu"
               >
                 <CloseIcon />
               </button>
             </div>
 
-            <div className="aspect-[4/5] sm:aspect-[4/3] max-h-[70vh] mx-auto overflow-hidden bg-[#DFD2C0]">
+            <div className="relative aspect-[4/5] sm:aspect-[4/3] max-h-[70vh] mx-auto overflow-hidden bg-[#DFD2C0]">
               <EditorialImage
+                key={filteredPhotos[lightboxIndex].src}
                 src={filteredPhotos[lightboxIndex].src}
                 alt={filteredPhotos[lightboxIndex].alt}
                 eager
@@ -2472,18 +2731,22 @@ function AtelierExperience() {
                       (lightboxIndex - 1 + filteredPhotos.length) % filteredPhotos.length
                     )
                   }
-                  className="inline-flex items-center justify-center w-10 h-10 border border-[#231F1B]/20 text-[#231F1B] hover:border-[#B4532A] hover:text-[#B4532A] transition-colors cursor-pointer"
+                  className="group inline-flex items-center justify-center w-11 h-11 border border-[#231F1B]/20 text-[#231F1B] hover:border-[#B4532A] hover:text-[#B4532A] active:scale-[0.94] transition-[border-color,color,transform] duration-300 cursor-pointer pressable"
                   aria-label="Création précédente"
                 >
-                  <ArrowIcon direction="left" />
+                  <span className="group-active:-translate-x-0.5 transition-transform duration-200">
+                    <ArrowIcon direction="left" />
+                  </span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setLightboxIndex((lightboxIndex + 1) % filteredPhotos.length)}
-                  className="inline-flex items-center justify-center w-10 h-10 border border-[#231F1B]/20 text-[#231F1B] hover:border-[#B4532A] hover:text-[#B4532A] transition-colors cursor-pointer"
+                  className="group inline-flex items-center justify-center w-11 h-11 border border-[#231F1B]/20 text-[#231F1B] hover:border-[#B4532A] hover:text-[#B4532A] active:scale-[0.94] transition-[border-color,color,transform] duration-300 cursor-pointer pressable"
                   aria-label="Création suivante"
                 >
-                  <ArrowIcon direction="right" />
+                  <span className="group-active:translate-x-0.5 transition-transform duration-200">
+                    <ArrowIcon direction="right" />
+                  </span>
                 </button>
               </div>
             </div>
@@ -2498,7 +2761,7 @@ function AtelierExperience() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-5 right-5 z-50 max-w-sm bg-[#231F1B] text-[#F5EFE6] px-5 py-4 border border-[#D9A441]/40 shadow-lg overflow-hidden"
+          className="toast-enter fixed bottom-5 left-4 right-4 sm:left-auto sm:right-5 sm:max-w-sm z-50 bg-[#231F1B] text-[#F5EFE6] px-5 py-4 border border-[#D9A441]/40 shadow-lg overflow-hidden"
         >
           <div className="flex items-start gap-3">
             <span className="text-[#D9A441] mt-0.5">
@@ -2513,7 +2776,7 @@ function AtelierExperience() {
             <button
               type="button"
               onClick={() => setToastOpen(false)}
-              className="text-[#F5EFE6]/60 hover:text-[#F5EFE6] transition-colors cursor-pointer"
+              className="inline-flex items-center justify-center w-11 h-11 -m-2 shrink-0 text-[#F5EFE6]/60 hover:text-[#F5EFE6] transition-colors cursor-pointer pressable"
               aria-label="Fermer la notification"
             >
               <CloseIcon />
